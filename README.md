@@ -63,3 +63,5 @@ Every cut is judged by a forest that has not seen it (five folds). Use scikit-le
 - 12 heat failures sit exactly on the 8.6 K limit. They are not counted as caught, because the sensor shows only one decimal.
 
 Data: S. Matzka, [AI4I 2020 Predictive Maintenance Dataset](https://archive.ics.uci.edu/dataset/601/ai4i+2020+predictive+maintenance+dataset), UCI Machine Learning Repository. By Harsh Paswan.
+
+**[See all my projects](https://harshpaswanpro.github.io/)** in one room.
