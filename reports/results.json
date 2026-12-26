@@ -1,0 +1,48 @@
+{
+ "table": {
+  "never": {
+   "stops": 0,
+   "caught": 0,
+   "false": 0
+  },
+  "age": {
+   "stops": 801,
+   "caught": 123,
+   "false": 678
+  },
+  "raw": {
+   "stops": 195,
+   "caught": 176,
+   "false": 19
+  },
+  "forest": {
+   "stops": 278,
+   "caught": 272,
+   "false": 6
+  },
+  "rules": {
+   "stops": 275,
+   "caught": 275,
+   "false": 0
+  },
+  "both": {
+   "stops": 999,
+   "caught": 321,
+   "false": 678
+  }
+ },
+ "facts": {
+  "cuts": 10000,
+  "failed": 339,
+  "left": 64,
+  "left_worn": 43,
+  "changes": 119,
+  "causes": {
+   "TWF": 46,
+   "HDF": 115,
+   "PWF": 95,
+   "OSF": 98,
+   "RNF": 1
+  }
+ }
+}

@@ -1,178 +1,65 @@
-# Predictive Maintenance Classifier: UCI AI4I 2020
+# Stop the spindle
 
-![Python](https://img.shields.io/badge/Python-3.11-blue)
-![scikit-learn](https://img.shields.io/badge/scikit--learn-1.6.1-orange)
-![Model](https://img.shields.io/badge/Model-Random%20Forest-green)
-![Validation](https://img.shields.io/badge/Validation-5--fold%20stratified%20CV-lightgrey)
+A milling machine makes 10,000 cuts, and 339 of them fail. When should it stop, and does machine learning help?
 
-A machine-failure classifier for a milling machine, built on the UCI AI4I 2020 predictive-maintenance dataset. Failures are only **3.4%** of the data, so the project focuses on imbalance-aware training, leakage prevention, honest evaluation, and **physics-based feature engineering** that lifted cross-validated recall from **51% to 80%**.
+**Short answer: three simple checks find 275 of the 339 failures and never stop a good cut. A random forest finds 272. What helped both was physics, not a bigger model.**
 
-> **TL;DR:** a Random Forest with class weighting and three process-physics features reaches **98% precision, 80% recall, F1 0.88 and ROC-AUC 0.97** (5-fold stratified CV), against a raw-feature baseline of 92% precision, 51% recall and F1 0.65.
+**[▶ Play ten cuts](https://harshpaswanpro.github.io/stop-the-spindle/)** · [Read the one page memo](memo.md) · [Open the notebook](notebook/predictive_maintenance.ipynb)
 
----
+![Inside the machine: a golden tool cuts a steel block](assets/spindle.jpg)
 
-## Why this problem matters
+You stand inside the machine and see the readings of ten real rows of the data. Keep cutting, or stop? Halfway through you get two more readings, power and age times torque, and it becomes much easier.
 
-An unplanned breakdown is far more expensive than an unnecessary inspection, so the model must catch real failures (**recall**) without raising so many false alarms (**precision**) that the maintenance team stops trusting it. Accuracy is the wrong metric here: predicting "no failure" for every cycle is 96.6% accurate and catches nothing.
+![Power was above 9 kW and the tool broke](assets/broke.jpg)
 
-![Class imbalance: 96.6% no failure vs 3.4% failure](images/class_imbalance.png)
+## What I found
 
-## Dataset
-
-| Property | Value |
-|---|---|
-| Source | UCI AI4I 2020 Predictive Maintenance Dataset (also on [Kaggle](https://www.kaggle.com/datasets/stephanmatzka/predictive-maintenance-dataset-ai4i-2020)) |
-| Rows | 10,000 production cycles (synthetic, modelled on a real milling machine) |
-| Raw features | Air temperature [K], process temperature [K], rotational speed [rpm], torque [Nm], tool wear [min], product type (L/M/H) |
-| Target | `Machine failure` (1 = failure), 3.39% positive (339 cases) |
-| Not used as inputs | `TWF`, `HDF`, `PWF`, `OSF`, `RNF` (see leakage note below) |
-
-The CSV is not stored in this repo. Download `ai4i2020.csv` from the link above and place it in the project root.
-
-## Approach
-
-1. **Clean and encode:** drop `UDI` and `Product ID` (identifiers), encode `Type` as L=0, M=1, H=2.
-2. **Prevent leakage:** the five failure-mode columns (`TWF`, `HDF`, `PWF`, `OSF`, `RNF`) tell you *which* failure occurred, which is only known after the fact. They are excluded, so the model cannot cheat.
-3. **Stratified 80/20 split** (`stratify=y`, `random_state=42`) keeps the 3.4% failure ratio in train and test.
-4. **Handle imbalance** with `RandomForestClassifier(n_estimators=200, class_weight="balanced")`.
-5. **Baseline comparison** against a class-weighted Logistic Regression.
-6. **Feature engineering** from the machine's physics (below).
-7. **Evaluate** with precision, recall, F1, ROC-AUC and a confusion matrix, then confirm with **5-fold stratified cross-validation**.
-
-### Engineered features
-
-| Feature | Formula | Targets failure mode |
+| How to decide | Failures caught, of 339 | Good cuts stopped |
 |---|---|---|
-| Power | torque × rotational speed × 2π/60 | Power failure (PWF) |
-| Temperature difference | process temperature − air temperature | Heat dissipation failure (HDF) |
-| Wear × torque | tool wear × torque | Overstrain failure (OSF) |
+| Never stop (right 96.6% of the time) | 0 | 0 |
+| Stop when the tool is 200 minutes old | 123 (36%) | 678 |
+| Random forest on the raw sensors | 176 (52%) | 19 |
+| Random forest with physics features | 272 (80%) | 6 |
+| **Three physics checks** | **275 (81%)** | **0** |
 
-These encode interactions a tree ensemble would otherwise have to learn from only 339 positive examples.
+- **Accuracy is the wrong score.** Doing nothing is right 96.6% of the time.
+- **No single reading breaks a tool.** It takes two together: slow and badly cooled, torque times speed, or an old tool under a heavy load.
+- **The physics features did the work.** Power, heat gap and age times torque lifted the forest from 52% to 80% of all failures.
+- **64 failures stay hidden.** 43 of them are worn tools that broke without a sign. That needs another sensor, not another model.
 
-## Results
+![Failures caught and good cuts stopped for four ways to decide](assets/compare.png)
 
-### Baseline (raw 6 features, single 80/20 split)
+## The three checks
 
-| Precision | Recall | F1 | ROC-AUC |
-|---|---|---|---|
-| 0.929 | 0.574 | 0.709 | 0.969 |
+| Check | Stop when |
+|---|---|
+| Heat | part less than 8.6 K warmer than the air, and spindle below 1,380 rpm |
+| Power | torque × speed below 3.5 kW or above 9 kW |
+| Strain | tool age × torque above 11,000, 12,000 or 13,000 min·Nm for light, medium and heavy parts |
 
-Confusion matrix (test set, 68 failures): `[[1929, 3], [29, 39]]`, so 3 false alarms and 29 missed failures. Logistic Regression on the same features reached an F1 of only **0.24**, because a linear model cannot capture the torque × speed interaction.
+## How it is built
 
-<p align="center"><img src="images/confusion_matrix.png" alt="Baseline confusion matrix" width="420"></p>
-
-### Final comparison (5-fold stratified CV, threshold 0.5)
-
-| Model | Precision | Recall | F1 | ROC-AUC |
-|---|---|---|---|---|
-| Random Forest, raw 6 features | 0.916 ± 0.044 | 0.510 ± 0.055 | 0.652 ± 0.038 | 0.964 ± 0.010 |
-| **Random Forest + engineered features** | **0.979 ± 0.020** | **0.797 ± 0.031** | **0.878 ± 0.012** | **0.973 ± 0.002** |
-
-Recall improved by about 29 points and F1 by about 0.23, far more than the fold-to-fold spread, and precision rose as well.
-
-![5-fold CV comparison: raw features vs engineered features](images/cv_comparison.png)
-
-### Engineered model diagnostics (single 80/20 split)
-
-<p align="center">
-  <img src="images/roc_curve.png" alt="ROC curve, AUC 0.97" width="360">
-  <img src="images/pr_curve.png" alt="Precision-recall curve, AP 0.87" width="360">
-</p>
-
-- **ROC-AUC 0.97:** the model separates failures from normal cycles very well. With only 3.4% positives, ROC can look flattering, so the precision-recall curve is the more telling plot.
-- **Average precision 0.87** (up from 0.81 for the baseline on the same split). Precision stays around 0.95 until recall reaches about 0.8, then drops sharply. The default operating point sits near that knee, which matches the cross-validated recall of 0.80. Pushing recall higher costs precision quickly, consistent with the unpredictable random failures in the data.
-
-![Engineered model: feature importance](images/feature_importance_engineered.png)
-
-Rotational speed (about 0.22) and Power (about 0.19) rank highest, followed by torque and tool wear. The three engineered features together carry roughly 38% of the total importance, with Power the strongest of them. Importance values are approximate (read from the plot), and impurity-based importance is split between correlated features, which is why the raw speed and torque columns still rank high.
-
-### Feature importance (baseline model)
-
-Torque 0.338 · Rotational speed 0.277 · Tool wear 0.209 · Air temperature 0.099 · Process temperature 0.063 · Type 0.014
-
-Torque, speed and tool wear dominate, which is what motivated the interaction features above.
-
-![Baseline Random Forest feature importance](images/feature_importance.png)
-
-### Threshold tuning
-
-Lowering the decision threshold trades precision for recall. On the engineered model (single split) moving from 0.5 to 0.3 changed F1 only from 0.852 to 0.855, so the default 0.5 is reported. The threshold was explored on the test split, so treat that figure as indicative.
-
-![Baseline threshold trade-off: precision, recall and F1](images/threshold_tradeoff.png)
-
-## Key takeaways
-
-- With 3.4% positives, **accuracy hides failure**: use precision, recall, F1 and PR/ROC-AUC.
-- **Excluding label-leaking columns** is essential for a valid model.
-- **Domain knowledge beat model complexity:** three physics features did more than any tuning.
-- **Cross-validation matters:** the single baseline split (recall 0.57) was optimistic compared with the CV estimate (0.51).
-
-## Limitations
-
-- The data is **synthetic**; results need validation on real plant data before any deployment claim.
-- The dataset includes **random failures (`RNF`)** that no sensor-based model can predict, so recall has a ceiling below 100%.
-- Only 339 failures, so metrics are sensitive to the split (hence the cross-validation).
-
-## Repository structure
+| Path | What it does |
+|---|---|
+| `src/analysis.py` | Loads the data, runs the checks and the forest, picks the cuts for the game, draws the chart |
+| `notebook/` | The first version: cleaning, baseline, features, cross-validation, thresholds, and slides |
+| `tests/` | Checks the numbers above and that every cut in the game is a real row |
+| `web/` | The 3D machine, written with three.js. All shapes and textures are made in code |
 
 ```
-.
-├── README.md
-├── requirements.txt
-├── predictive_maintenance.ipynb   # full analysis notebook (EDA → model → CV)
-├── images/                        # charts used in this README
-├── docs/
-│   └── AI4I_Predictive_Maintenance.pptx   # project summary slides
-└── ai4i2020.csv                   # download separately (not committed)
-```
-
-## How to run
-
-### Option A: Google Colab (no setup)
-1. Open the notebook in Colab.
-2. Run the first cell and upload `ai4i2020.csv` when prompted.
-3. Run all cells.
-
-### Option B: local
-```bash
-git clone <your-repo-url>
-cd <repo-folder>
-python -m venv .venv
-.venv\Scripts\activate          # Windows  (macOS/Linux: source .venv/bin/activate)
 pip install -r requirements.txt
-jupyter notebook
-```
-Put `ai4i2020.csv` next to the notebook, then run all cells.
-
-### requirements.txt
-```
-scikit-learn==1.6.1
-pandas==2.2.3
-numpy==2.1.3
-matplotlib
-seaborn
-jupyter
-imbalanced-learn   # only for the optional SMOTE experiment
+python src/analysis.py
+pytest -q
+npm install && npm run build
 ```
 
-Results use `random_state=42`. With the pinned versions above they should match the tables here; other library versions may change the last decimals.
+Every cut is judged by a forest that has not seen it (five folds). Use scikit-learn 1.6.1, as in `requirements.txt`. Newer versions draw the samples for each tree in another way and give 284 caught with 41 false alarms.
 
-## Tech stack
+## Be careful
 
-Python · pandas · NumPy · scikit-learn · matplotlib · seaborn · Jupyter / Google Colab
+- **The dataset is synthetic.** Its author made it to behave like a real machine and published the limits that cause failures. So it is no surprise that the checks fit well. On a real machine they must be found first.
+- The lesson that carries over is the order: ask what breaks the machine, then decide if a model is needed.
+- 339 failures are few. A few more or less caught is not a real difference, so I call the checks and the forest equal.
+- 12 heat failures sit exactly on the 8.6 K limit. They are not counted as caught, because the sensor shows only one decimal.
 
-## Possible next steps
-
-- Compare class weighting with SMOTE oversampling
-- Try gradient boosting (XGBoost / LightGBM)
-- Explain predictions with SHAP and plot importance for the engineered model
-- Choose the threshold from maintenance cost (cost of a miss vs a false alarm) using a validation set
-
-## Dataset citation
-
-S. Matzka, *AI4I 2020 Predictive Maintenance Dataset*, UCI Machine Learning Repository. Please verify the exact citation (title, venue and year) on the dataset page before publishing.
-
-## Author
-
-**Harsh Paswan**, B.Tech Chemical Engineering, BIT Mesra
-Process-engineering interests: ammonia and chlor-alkali plants, with data analytics in Python, SQL and Power BI.
+Data: S. Matzka, [AI4I 2020 Predictive Maintenance Dataset](https://archive.ics.uci.edu/dataset/601/ai4i+2020+predictive+maintenance+dataset), UCI Machine Learning Repository. By Harsh Paswan.
